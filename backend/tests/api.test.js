@@ -134,6 +134,8 @@ test('tenant sign-in returns account details and a tenant token', async (t) => {
 
 test('listing creation saves public address and monthly rent to the shared database', async (t) => {
   const originalGetConnection = db.getConnection;
+  const originalFirebaseServiceAccount = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+  delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
   const calls = [];
   let committed = false;
   let released = false;
@@ -170,6 +172,8 @@ test('listing creation saves public address and monthly rent to the shared datab
   });
   t.after(() => {
     db.getConnection = originalGetConnection;
+    if (originalFirebaseServiceAccount === undefined) delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+    else process.env.FIREBASE_SERVICE_ACCOUNT_JSON = originalFirebaseServiceAccount;
   });
 
   const res = createResponse();
@@ -209,6 +213,7 @@ test('listing creation saves public address and monthly rent to the shared datab
   assert.equal(res.body.data.mapUrl, 'https://maps.app.goo.gl/example');
   assert.equal(res.body.data.image, '/api/listings/33/photos/room');
   assert.equal(res.body.data.bathroomImage, '/api/listings/33/photos/bathroom');
+  assert.equal(res.body.data.firebaseSyncStatus, 'not-configured');
   assert.equal(committed, true);
   assert.equal(released, true);
 });

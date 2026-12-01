@@ -1,4 +1,5 @@
 const db = require('./db');
+const { syncPublicListing } = require('./services/firebaseListingService');
 
 const PROPERTY_TYPES = new Set([
   'Private room',
@@ -153,11 +154,23 @@ exports.createListing = async (req, res, next) => {
       [result.insertId],
     );
 
+    const listing = publicListing(rows[0]);
     await connection.commit();
+    connection.release();
+    connection = null;
+
+    let firebaseSyncStatus;
+    try {
+      firebaseSyncStatus = await syncPublicListing(listing);
+    } catch (error) {
+      console.error('Firebase listing mirror failed:', error.message);
+      firebaseSyncStatus = 'failed';
+    }
+
     return res.status(201).json({
       success: true,
       message: 'Room listing sabhi visitors ke liye publish ho gayi.',
-      data: publicListing(rows[0]),
+      data: { ...listing, firebaseSyncStatus },
     });
   } catch (error) {
     if (connection) await connection.rollback();
