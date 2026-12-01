@@ -1,4 +1,14 @@
 const apiBaseUrl = document.querySelector('meta[name="api-base-url"]').content.trim().replace(/\/+$/, '');
+const firebaseConfig = window.SUKOON_FIREBASE_CONFIG || {};
+const firebaseConfigKeys = ['apiKey', 'authDomain', 'projectId', 'appId'];
+const firebaseConfigStarted = firebaseConfigKeys
+  .some((key) => typeof firebaseConfig[key] === 'string' && firebaseConfig[key].trim());
+const firebaseConfigProvided = firebaseConfigKeys
+  .every((key) => typeof firebaseConfig[key] === 'string' && firebaseConfig[key].trim());
+const firebaseConfigured = firebaseConfigProvided && typeof firebase !== 'undefined';
+const firestore = firebaseConfigured
+  ? (firebase.apps.length ? firebase.app() : firebase.initializeApp(firebaseConfig)).firestore()
+  : null;
 const ownerTokenKey = 'sukoon-stay-owner-token';
 const ownerNameKey = 'sukoon-stay-owner-name';
 const tenantTokenKey = 'sukoon-stay-tenant-token';
@@ -36,6 +46,9 @@ const messages = {
     noBookings: 'No booking requests yet.',
     bookingLoadFailed: (message) => `Could not load booking requests: ${message}`,
     backendPending: 'Cloud backend setup is pending for shared listings and bookings.',
+    firebasePartial: 'The listing is saved and visible through the booking server, but its Firebase mirror failed. Check the API logs before relying on Firebase reads.',
+    firebaseNotConfigured: 'The listing is saved and visible through the booking server, but Firebase publishing is not configured on the server yet.',
+    firebaseUnavailable: 'Firebase settings are incomplete or the Firebase SDK could not load. Check the settings and connection, then reload.',
     cloudConnection: 'Could not connect to the cloud server. Please try again shortly.',
     invalidResponse: 'The server returned an invalid response.',
     requestFailed: 'The request could not be completed.',
@@ -83,6 +96,9 @@ const messages = {
     noBookings: 'अभी कोई बुकिंग अनुरोध नहीं आया है।',
     bookingLoadFailed: (message) => `बुकिंग अनुरोध लोड नहीं हो पाए: ${message}`,
     backendPending: 'साझा लिस्टिंग और बुकिंग के लिए क्लाउड बैकएंड सेटअप बाकी है।',
+    firebasePartial: 'लिस्टिंग बुकिंग सर्वर पर सेव और दिखाई दे रही है, लेकिन Firebase mirror नहीं बन पाया। Firebase पर निर्भर करने से पहले API logs जाँचें।',
+    firebaseNotConfigured: 'लिस्टिंग सेव है और बुकिंग सर्वर पर दिखेगी, लेकिन सर्वर पर Firebase publishing की सेटिंग बाकी है।',
+    firebaseUnavailable: 'Firebase की सेटिंग अधूरी हैं या SDK लोड नहीं हुआ। सेटिंग और इंटरनेट जाँचकर पेज फिर खोलें।',
     cloudConnection: 'क्लाउड सर्वर से कनेक्ट नहीं हो पाया। थोड़ी देर बाद फिर कोशिश करें।',
     invalidResponse: 'सर्वर से सही जवाब नहीं मिला।',
     requestFailed: 'अनुरोध पूरा नहीं हो पाया।',
@@ -170,8 +186,9 @@ const staticTranslations = [
   ['.feature-strip .feature-box:nth-child(3) p', 'Online payments are not collected yet.', 'अभी ऑनलाइन भुगतान नहीं लिया जाता।'],
   ['.rooms-section .section-head .eyebrow', 'Monthly rentals', 'मासिक किराये पर'],
   ['.rooms-section .section-head h2', 'Rooms and flats', 'कमरे और फ्लैट'],
-  ['.rooms-section .section-head .booking-intro', 'The sample prices above are for demonstration. Property owners can add their real location, address, and monthly rent here.', 'ऊपर के किराये सिर्फ उदाहरण हैं। मकान मालिक यहाँ अपने कमरे की असली लोकेशन, पता और मासिक किराया जोड़ सकते हैं।'],
+  ['.rooms-section .section-head .booking-intro', 'Browse active listings shared by property owners. Use the Chitrakoot shortcut to find rooms in that area.', 'मकान मालिकों की सक्रिय साझा लिस्टिंग देखें। चित्रकूट की लिस्टिंग खोजने के लिए ऊपर दिया बटन चुनें।'],
   ['#resultsMessage', 'Loading rooms…', 'कमरे लोड हो रहे हैं…'],
+  ['#chitrakootSearch', 'Browse Chitrakoot listings', 'चित्रकूट की लिस्टिंग देखें'],
   ['.host-section .section-head .eyebrow', 'For property owners', 'मकान मालिकों के लिए'],
   ['.host-section .section-head h2', 'List your room or flat', 'अपना कमरा या फ्लैट लिस्ट करें'],
   ['.host-section > .card-panel > .booking-intro', 'Create an owner account or sign in. Your listing will be saved to the cloud database and may be visible to all visitors.', 'मकान मालिक का खाता बनाएँ या साइन इन करें। आपकी लिस्टिंग क्लाउड डेटाबेस में सेव होगी और सभी लोगों को दिख सकती है।'],
@@ -554,7 +571,9 @@ function createListingCard(listing) {
     const bathroomPhoto = document.createElement('div');
     bathroomPhoto.className = 'bathroom-photo';
     const bathroomImage = document.createElement('img');
-    bathroomImage.src = `${apiBaseUrl}${listing.bathroomImage}`;
+    bathroomImage.src = listing.bathroomImage.startsWith('/')
+      ? `${apiBaseUrl}${listing.bathroomImage}`
+      : listing.bathroomImage;
     bathroomImage.alt = t('bathroomPhotoAlt', listing.title);
     bathroomImage.loading = 'lazy';
     const bathroomLabel = document.createElement('span');
@@ -654,20 +673,57 @@ function renderListings(listings, updateSource = true) {
 }
 
 async function loadListings() {
-  if (!apiBaseUrl) {
-    resultsMessage.textContent = t('backendSetup');
-    listingSelect.innerHTML = `<option value="">${t('backendPending')}</option>`;
+  const apiRequestPromise = apiBaseUrl
+    ? apiRequest('/api/listings').then((result) => ({ result })).catch((error) => ({ error }))
+    : Promise.resolve({ result: { data: [] } });
+  const firebaseRequestPromise = firebaseConfigured
+    ? firestore.collection('publicListings')
+      .where('isActive', '==', true)
+      .orderBy('createdAt', 'desc')
+      .limit(100)
+      .get()
+      .then((snapshot) => ({
+        listings: snapshot.docs.map((document) => {
+          const listing = document.data();
+          return {
+            id: listing.id || document.id,
+            title: listing.title,
+            type: listing.type,
+            location: listing.location,
+            address: listing.address,
+            price: listing.price,
+            beds: listing.beds,
+            description: listing.description,
+            image: listing.image,
+            bathroomImage: listing.bathroomImage || null,
+            mapUrl: listing.mapUrl || null,
+          };
+        }),
+      }))
+      .catch((error) => ({ error }))
+    : Promise.resolve(null);
+  const [apiResult, firebaseResult] = await Promise.all([apiRequestPromise, firebaseRequestPromise]);
+
+  const apiListings = apiResult.result?.data || [];
+  const firebaseListings = firebaseResult?.listings || [];
+  if (apiResult.error && firebaseResult?.error) {
+    resultsMessage.textContent = `${apiResult.error.message} ${firebaseResult.error.message}`;
+    listingSelect.innerHTML = `<option value="">${t('roomsFailed')}</option>`;
     updateBookingAccess();
     return;
   }
 
-  try {
-    const result = await apiRequest('/api/listings');
-    renderListings(result.data || []);
-  } catch (error) {
-    resultsMessage.textContent = error.message;
-    listingSelect.innerHTML = `<option value="">${t('roomsFailed')}</option>`;
-    updateBookingAccess();
+  const listingsById = new Map(apiListings.map((listing) => [String(listing.id), listing]));
+  firebaseListings.forEach((listing) => listingsById.set(String(listing.id), listing));
+  const listings = [...listingsById.values()];
+  renderListings(listings);
+
+  if (firebaseResult?.error) {
+    resultsMessage.textContent = `${t('roomsFound', listings.length)} ${firebaseResult.error.message}`;
+  } else if (apiResult.error) {
+    resultsMessage.textContent = `${t('roomsFound', listings.length)} ${apiResult.error.message}`;
+  } else if (firebaseConfigStarted && !firebaseConfigured) {
+    resultsMessage.textContent = `${t('roomsFound', listings.length)} ${t('firebaseUnavailable')}`;
   }
 }
 
@@ -702,6 +758,11 @@ document.getElementById('searchForm').addEventListener('submit', (event) => {
     resultsMessage.textContent = t('noSearchMatch');
   }
   navigateToView('renter', { scrollTarget: 'stays' });
+});
+
+document.getElementById('chitrakootSearch').addEventListener('click', () => {
+  document.getElementById('destination').value = 'Chitrakoot';
+  document.getElementById('searchForm').requestSubmit();
 });
 
 roomGrid.addEventListener('click', (event) => {
@@ -803,6 +864,7 @@ hostListingForm.addEventListener('submit', async (event) => {
   }
   setLoading(button, true, t('publishing'), defaultText);
 
+  let savedListing;
   try {
     const formData = new FormData(hostListingForm);
     if (!formData.get('bathroomPhoto')?.size) formData.delete('bathroomPhoto');
@@ -814,14 +876,28 @@ hostListingForm.addEventListener('submit', async (event) => {
         body: formData,
       },
     );
+    savedListing = result.data;
     hostListingForm.reset();
     document.getElementById('listingBeds').value = '1';
-    renderListings([result.data, ...publicListings]);
+    await loadListings();
     document.getElementById('resultsMessage').textContent = t('publishedResults');
-    showLanguageMessage(hostListingMessage, 'published');
+    if (savedListing.firebaseSyncStatus === 'failed') {
+      showMessage(hostListingMessage, t('firebasePartial'), true);
+    } else if (savedListing.firebaseSyncStatus !== 'synced') {
+      showMessage(hostListingMessage, t('firebaseNotConfigured'), true);
+    } else {
+      showLanguageMessage(hostListingMessage, 'published');
+    }
     document.getElementById('stays').scrollIntoView({ behavior: 'smooth' });
   } catch (error) {
-    showMessage(hostListingMessage, error.message, true);
+    if (savedListing) {
+      hostListingForm.reset();
+      document.getElementById('listingBeds').value = '1';
+      await loadListings();
+      showMessage(hostListingMessage, `${t('firebasePartial')} ${error.message}`, true);
+    } else {
+      showMessage(hostListingMessage, error.message, true);
+    }
   } finally {
     setLoading(button, false, '', defaultText);
   }

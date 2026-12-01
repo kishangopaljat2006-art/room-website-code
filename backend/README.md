@@ -48,6 +48,18 @@ Owner and renter registration and listing publication are open to the public. Re
 
 The GitHub Pages site only supports HTTPS APIs. Configure `CORS_ORIGINS` with the exact site origin, not a wildcard.
 
+## Enable Firebase listings
+
+The static site reads public listing mirrors from Cloud Firestore and keeps the existing API/MySQL as the source of truth for listings and booking requests. Tenant contact details remain in MySQL and are returned only by the authenticated owner-bookings endpoint.
+
+1. Create a Firebase project and register a web app. Create a Cloud Firestore database.
+2. Copy the web app's `apiKey`, `authDomain`, `projectId`, and `appId` into `firebase-config.js`. These browser settings are public project identifiers; never put a service-account key or other server credential in this file.
+3. Create a Firebase service account with Firestore access and set its JSON in the API environment as `FIREBASE_SERVICE_ACCOUNT_JSON` (also listed in `backend/.env.example`). Keep this credential only in the backend's secret environment; never commit it or put it in the static site.
+4. From this repository's root, select the same Firebase project in the Firebase CLI (`firebase use --add <project-id>`) and deploy the checked-in Firestore rules and index with `firebase deploy --only firestore:rules,firestore:indexes`. Rules allow public reads of active listing documents and deny all browser writes. Listing creation continues through the owner-authenticated API, which mirrors only public property fields with its server credential.
+5. Publish the static site and deploy the API. To find Chitrakoot rooms, visitors can use the **Chitrakoot** shortcut. It filters real active listings; it does not create sample or fabricated properties.
+
+The integration cannot go live until a Firebase project is created, the web app configuration and backend service-account secret are supplied, and the Firestore rules/index are deployed. If mirroring fails after an API listing is saved, the API reports `firebaseSyncStatus: "failed"` in its response and logs the error; the website also displays a warning. Firebase documents contain no owner contact details or booking/tenant data.
+
 ## Data and payment notes
 
 - MySQL stores owner accounts and password hashes, public property details, and booking contact details. The tenant's name, email, and phone are visible only to the owner of the selected listing through the authenticated owner-bookings endpoint.

@@ -146,7 +146,8 @@
           <div class="section-head">
             <span class="eyebrow accent">Mahine ke kiraaye par</span>
             <h2>Rooms aur flats</h2>
-            <p class="booking-intro">Upar diye gaye kiraaye demo hain. Makan malik apne room ki asli location, address aur monthly rent neeche add kar sakte hain.</p>
+            <p class="booking-intro">Makan malik apne room ki asli location, address aur monthly rent neeche add kar sakte hain.</p>
+            <button id="chitrakootSearch" class="text-btn" type="button">Chitrakoot ki listings dekhein</button>
           </div>
 
           <p class="results-message" id="resultsMessage" aria-live="polite">Rooms load ho rahe hain…</p>
@@ -227,7 +228,7 @@
 
                 <div class="form-group">
                   <label for="listingLocation">Shehar / area</label>
-                  <input id="listingLocation" name="location" type="text" maxlength="100" placeholder="Jaise: Malviya Nagar, Jaipur" required />
+                  <input id="listingLocation" name="location" type="text" maxlength="100" placeholder="Jaise: Chitrakoot, Uttar Pradesh" required />
                 </div>
 
                 <div class="form-group">
@@ -378,6 +379,9 @@
       </footer>
     </div>
 
-    <script src="script.js?v=3"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+    <script src="firebase-config.js"></script>
+    <script src="script.js?v=4"></script>
   </body>
 </html>
